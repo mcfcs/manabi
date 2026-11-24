@@ -3,7 +3,7 @@
 canvas_calendar_events: read-only cache of the student's Canvas calendar events
 (linked courses, their own calendar, their groups'), rewritten on every sync —
 the Research Seminar slot Group Set 3 booked through the Canvas Scheduler (Nov
-2026) never reached Manabi. study_tasks.canvas_appointment_group_id keys the
+2026) never reached Manabi. tasks.canvas_appointment_group_id keys the
 "sign up for a slot" task for a Scheduler sheet still waiting for a booking.
 
 Revision ID: 0051
@@ -45,13 +45,13 @@ def upgrade() -> None:
         "ix_canvas_calendar_events_course", "canvas_calendar_events", ["course_id"]
     )
     op.add_column(
-        "study_tasks",
+        "tasks",
         sa.Column("canvas_appointment_group_id", sa.BigInteger(), nullable=True, unique=True),
     )
 
 
 def downgrade() -> None:
-    op.drop_column("study_tasks", "canvas_appointment_group_id")
+    op.drop_column("tasks", "canvas_appointment_group_id")
     op.drop_index("ix_canvas_calendar_events_course", table_name="canvas_calendar_events")
     op.drop_index("ix_canvas_calendar_events_date", table_name="canvas_calendar_events")
     op.drop_table("canvas_calendar_events")
