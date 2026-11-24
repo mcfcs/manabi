@@ -1,5 +1,6 @@
 """Tasks: manual to-dos + Canvas assignment import, due-count badge."""
 
+import logging
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -360,4 +361,12 @@ async def _sync_canvas_tasks_inner(db: AsyncSession, user: User) -> dict:
 async def canvas_sync(
     user: User = Depends(get_default_user), db: AsyncSession = Depends(get_db)
 ) -> dict:
-    return await sync_canvas_tasks(db, user)
+    result = await sync_canvas_tasks(db, user)
+    try:  # Canvas calendar events + Scheduler sign-ups — never fail the task sync
+        from manabi_server.services.canvas_calendar import sync_canvas_calendar
+
+        result["calendar"] = await sync_canvas_calendar(db, user)
+    except Exception:  # noqa: BLE001
+        await db.rollback()
+        logging.getLogger("manabi.tasks").exception("canvas calendar sync failed")
+    return result

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from manabi_core.models import (
     CalendarEvent,
+    CanvasCalendarEvent,
     ClassRoundup,
     Course,
     CutEntry,
@@ -74,6 +75,29 @@ class GcalOut(BaseModel):
     organizer: str | None
     attendees: list[dict] | None  # [{name, status}]
     my_status: str | None  # accepted | declined | tentative | needs-action
+
+
+CANVAS_CALENDAR = "Canvas"
+
+
+def canvas_as_gcal(rows) -> list[GcalOut]:
+    """Canvas calendar events ride along with the Google ones (calendar
+    "Canvas"): every view — month, week, day, Today, Steven's letter — already
+    shows that list, with its own filter chip and colour."""
+    return [
+        GcalOut(
+            date=r.date,
+            title=r.title,
+            calendar=CANVAS_CALENDAR,
+            start_minute=r.start_minute,
+            end_minute=r.end_minute,
+            location=r.location,
+            organizer=None,
+            attendees=None,
+            my_status=None,
+        )
+        for r in rows
+    ]
 
 
 class MarkOut(BaseModel):
@@ -302,6 +326,17 @@ async def _range_data(
         .scalars()
         .all()
     )
+    canvas_rows = (
+        (
+            await db.execute(
+                select(CanvasCalendarEvent)
+                .where(CanvasCalendarEvent.date >= first, CanvasCalendarEvent.date <= last)
+                .order_by(CanvasCalendarEvent.date, CanvasCalendarEvent.start_minute)
+            )
+        )
+        .scalars()
+        .all()
+    )
     marks = (
         (await db.execute(select(DayMark).where(DayMark.date >= first, DayMark.date <= last)))
         .scalars()
@@ -340,7 +375,8 @@ async def _range_data(
                 my_status=g.my_status,
             )
             for g in gcal_rows
-        ],
+        ]
+        + canvas_as_gcal(canvas_rows),
         marks=[
             MarkOut(
                 date=m.date,

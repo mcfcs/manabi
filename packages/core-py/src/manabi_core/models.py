@@ -1043,6 +1043,33 @@ class DayMark(Base):
     )
 
 
+class CanvasCalendarEvent(Base):
+    """Read-only cache of the student's Canvas calendar events — linked courses,
+    their own calendar and their groups' (where a Scheduler booking for a group
+    lands). Rewritten on every Canvas sync; served beside the Google events."""
+
+    __tablename__ = "canvas_calendar_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    canvas_event_id: Mapped[int] = mapped_column(BigInteger, nullable=False, unique=True)
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    course_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("courses.id", ondelete="SET NULL")
+    )
+    context_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    appointment_group_id: Mapped[int | None] = mapped_column(BigInteger)
+    date: Mapped[date] = mapped_column(Date, nullable=False)  # Manila
+    start_minute: Mapped[int | None] = mapped_column()  # NULL = all-day
+    end_minute: Mapped[int | None] = mapped_column()
+    location: Mapped[str | None] = mapped_column(String(255))
+    html_url: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        Index("ix_canvas_calendar_events_date", "date"),
+        Index("ix_canvas_calendar_events_course", "course_id"),
+    )
+
+
 class GcalEvent(Base):
     """Read-only cache of the user's Google Calendar (secret ICS feed).
     Wiped and rewritten on every fetch — never edited locally."""
@@ -1094,6 +1121,8 @@ class StudyTask(Base, TimestampMixin):
     )
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="manual")
     canvas_assignment_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    # A Canvas Scheduler sheet still waiting for a booking ("Sign up for a slot")
+    canvas_appointment_group_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (Index("ix_tasks_due_date", "due_date"),)

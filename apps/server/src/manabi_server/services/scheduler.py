@@ -117,6 +117,15 @@ async def _tick(sessionmaker) -> None:
                         or result.get("grades_updated")
                     ):
                         log.info("canvas auto-sync: %s", result)
+                    # Calendar events + Scheduler sign-ups ride the same cadence;
+                    # their failure must not undo the task sync above.
+                    try:
+                        from manabi_server.services.canvas_calendar import sync_canvas_calendar
+
+                        await sync_canvas_calendar(db, user)
+                    except Exception:  # noqa: BLE001
+                        await db.rollback()
+                        log.exception("canvas calendar sync failed")
             except Exception:  # noqa: BLE001 — canvas down must not kill ticks
                 log.exception("canvas task auto-sync failed")
 
