@@ -72,6 +72,15 @@
 .cal-cell.today {
   border-color: var(--accent-red);
 }
+/* The neighbouring months' days that complete the first/last week: quieter,
+   but their events stay readable (seeing the next few days is the point). */
+.cal-cell.other-month {
+  background: transparent;
+}
+.cal-cell.other-month .cal-daynum {
+  color: var(--ink-faint);
+  font-weight: 500;
+}
 
 .cal-daynum {
   font-size: 12px;

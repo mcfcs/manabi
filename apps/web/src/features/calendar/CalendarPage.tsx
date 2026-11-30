@@ -22,11 +22,13 @@ import {
   type DayMarkOut,
   type GcalEventOut,
   type MeetingOut,
+  type SettingsOut,
 } from "../../lib/api";
 import { packLanes } from "../../lib/lanes";
 import { DayDetails } from "./DayDetails";
 import { DayPanel } from "./DayPanel";
 import { EventDialog } from "./EventDialog";
+import { clampYm, gridDates, gridRange, monthBounds, shiftYm } from "./monthGrid";
 import "./calendar.css";
 
 export function fmtMin(minute: number): string {
@@ -90,35 +92,12 @@ function currentYm(): string {
   return todayStr().slice(0, 7);
 }
 
-function clampYm(ym: string, start: string, end: string): string {
-  const s = start.slice(0, 7);
-  const e = end.slice(0, 7);
-  return ym < s ? s : ym > e ? e : ym;
-}
-
-function shiftYm(ym: string, delta: number): string {
-  const [y, m] = ym.split("-").map(Number);
-  const d = new Date(y, m - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
 function monthLabel(ym: string): string {
   const [y, m] = ym.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString(undefined, {
     month: "long",
     year: "numeric",
   });
-}
-
-function gridDates(ym: string): (string | null)[] {
-  const [y, m] = ym.split("-").map(Number);
-  const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7;
-  const daysInMonth = new Date(y, m, 0).getDate();
-  const cells: (string | null)[] = Array(firstDow).fill(null);
-  for (let d = 1; d <= daysInMonth; d++)
-    cells.push(`${ym}-${String(d).padStart(2, "0")}`);
-  while (cells.length % 7 !== 0) cells.push(null);
-  return cells;
 }
 
 export interface DayData {
@@ -325,8 +304,7 @@ function MonthView({
           {d}
         </div>
       ))}
-      {gridDates(ym).map((date, i) => {
-        if (!date) return <div key={`x${i}`} className="cal-cell empty" />;
+      {gridDates(ym).map(({ date, inMonth }) => {
         const day = byDay.get(date) ?? EMPTY_DAY;
         const wholeDayMark = day.marks.find(
           (m) => m.course_id === null && m.block_id == null,
@@ -334,11 +312,13 @@ function MonthView({
         return (
           <button
             key={date}
-            className={`cal-cell${date === today ? " today" : ""}`}
+            className={`cal-cell${date === today ? " today" : ""}${inMonth ? "" : " other-month"}`}
             onClick={() => onSelectDay(date)}
           >
             <span className="cal-daynum">
-              {Number(date.slice(8))}
+              {date.endsWith("-01")
+                ? toDate(date).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+                : Number(date.slice(8))}
               {wholeDayMark && day.meetings.length > 0 && (
                 <span
                   className={`cal-mark ${wholeDayMark.mode}`}
@@ -703,12 +683,18 @@ export function CalendarPage() {
   const anchor = search.d ?? todayStr();
   const weekStart = startOfWeek(anchor);
 
+  // Bounds come from the settings (cached app-wide), so the month fetched is
+  // always the month drawn.
+  const settings = useQuery({
+    queryKey: ["settings"],
+    queryFn: () => api.get<SettingsOut>("/api/settings"),
+  });
+  const bounds = monthBounds(settings.data?.semester_start, todayStr());
+  const clamped = clampYm(ym, bounds);
+
   const [start, end] =
     view === "month"
-      ? [
-          `${ym}-01`,
-          `${ym}-${String(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0).getDate()).padStart(2, "0")}`,
-        ]
+      ? gridRange(clamped)
       : view === "week"
         ? [weekStart, addDays(weekStart, 6)]
         : [anchor, anchor];
@@ -749,8 +735,6 @@ export function CalendarPage() {
       api.post<{ count: number; error: string | null }>("/api/calendar/gcal/refresh"),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["calendar"] }),
   });
-
-  const clamped = data ? clampYm(ym, data.semester_start, data.semester_end) : ym;
 
   const go = (next: { view?: CalendarView; ym?: string; d?: string }) =>
     navigate({
@@ -793,11 +777,21 @@ export function CalendarPage() {
     <div className="cal-page">
       <header className="cal-head">
         <div className="cal-nav">
-          <button className="icon-btn" onClick={() => shift(-1)} aria-label="Previous">
+          <button
+            className="icon-btn"
+            onClick={() => shift(-1)}
+            aria-label="Previous"
+            disabled={view === "month" && bounds.min !== null && clamped <= bounds.min}
+          >
             <ChevronLeft size={18} strokeWidth={1.5} />
           </button>
           <h1>{navLabel()}</h1>
-          <button className="icon-btn" onClick={() => shift(1)} aria-label="Next">
+          <button
+            className="icon-btn"
+            onClick={() => shift(1)}
+            aria-label="Next"
+            disabled={view === "month" && clamped >= bounds.max}
+          >
             <ChevronRight size={18} strokeWidth={1.5} />
           </button>
         </div>
